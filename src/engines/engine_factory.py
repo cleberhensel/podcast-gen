@@ -119,8 +119,8 @@ class TTSEngineFactory:
     def _register_coqui_if_available(self):
         """Registra CoquiTTS se estiver disponível no sistema"""
         try:
-            # Tentar importar CoquiTTSEngine
-            from .coqui_tts import CoquiTTSEngine
+            # 🚀 MIGRAÇÃO PARA V2: Usar nova arquitetura Clean
+            from .coqui import CoquiTTSEngine
             
             # Testar se CoquiTTS está funcional
             test_engine = CoquiTTSEngine()

@@ -1,0 +1,12 @@
+# Exemplo de roteiro para podcast
+# Formato: SPEAKER: texto do que será falado
+
+marcela: Olá! Bem-vindos ao nosso podcast.
+
+rafael: Oi pessoal! Hoje vamos falar sobre tecnologia.
+
+marcela: Esse é um exemplo de como estruturar o roteiro.
+
+rafael: Cada linha com SPEAKER: define quem está falando.
+
+marcela: Até a próxima!
