@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-CLI para Geração de Podcasts usando CoquiTTS
+CLI para Geração de Podcasts usando Clean Architecture
 Interface de linha de comando robusta e intuitiva
 
 Uso:
-    python generate-podcast.py --script=roteiro.txt --persons=marcela,rafael --output=podcast.mp3
-    python generate-podcast.py --script=roteiro.json --persons=[marcela,rafael] --output=pasta/podcast.mp3
+    python generate-podcast.py --script=roteiro.txt --persons=marcela,rafael --output=podcast.wav
+    python generate-podcast.py --script=roteiro.json --persons=[marcela,rafael] --output=pasta/podcast.wav
     python generate-podcast.py --help
 """
 
@@ -14,29 +14,45 @@ import sys
 import os
 import json
 import re
+import logging
 from pathlib import Path
 from typing import Dict, List, Optional
 
-# Import do nosso módulo
+# Configurar logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
+# Import da nova arquitetura
 try:
-    from coqui_podcast_generator import (
-        CoquiPodcastGenerator, 
-        QualityProfile, 
-        generate_podcast_simple,
-        parse_transcript_file
-    )
-except ImportError:
-    print("❌ Erro: Não foi possível importar coqui_podcast_generator.py")
-    print("   Certifique-se de que o arquivo está no mesmo diretório")
+    from src.legacy.compatibility_adapter import LegacyPodcastGeneratorAdapter
+    from src.core.script_parser import ScriptParser
+    from src.models.character import Character, Gender
+    from src.models.dialogue import Dialogue
+    from src.models.podcast import Podcast
+except ImportError as e:
+    print(f"❌ Erro: Não foi possível importar módulos: {e}")
+    print("   Certifique-se de que está executando do diretório raiz do projeto")
     sys.exit(1)
 
 
 class PodcastCLI:
-    """CLI para geração de podcasts"""
+    """CLI para geração de podcasts usando Clean Architecture"""
     
     def __init__(self):
         self.voices_dir = self._find_voices_directory()
         self.available_voices = self._scan_available_voices()
+        
+        # Inicializar adaptador de compatibilidade
+        try:
+            config = self._load_configuration()
+            self.generator = LegacyPodcastGeneratorAdapter(config)
+            logger.info("🎯 Clean Architecture inicializada com sucesso")
+        except Exception as e:
+            print(f"❌ Erro inicializando gerador: {e}")
+            sys.exit(1)
         
     def _find_voices_directory(self) -> Optional[Path]:
         """Encontra automaticamente o diretório de vozes"""
@@ -72,6 +88,27 @@ class PodcastCLI:
                 voices[voice_name] = str(file_path.absolute())
         
         return voices
+    
+    def _load_configuration(self) -> Dict[str, any]:
+        """Carrega configuração do sistema"""
+        return {
+            'engines': {
+                'default': 'coqui',
+                'coqui': {
+                    'max_text_length': 180,
+                    'sample_rate': 24000
+                }
+            },
+            'output': {
+                'default_directory': 'output/final',
+                'segments_directory': 'output/segments',
+                'temp_directory': 'output/temp'
+            },
+            'performance': {
+                'max_workers': 4,
+                'cache_enabled': True
+            }
+        }
     
     def _parse_persons_argument(self, persons_str: str) -> List[str]:
         """Faz parsing do argumento persons"""
@@ -198,6 +235,10 @@ class PodcastCLI:
             except Exception as e:
                 errors.append(f"Não foi possível criar diretório de saída: {e}")
         
+        # Verifica extensão do arquivo de saída
+        if not args.output.lower().endswith(('.wav', '.mp3')):
+            print("⚠️ Aviso: Arquivo de saída recomendado: .wav ou .mp3")
+        
         if errors:
             print("❌ Erros encontrados:")
             for error in errors:
@@ -209,211 +250,178 @@ class PodcastCLI:
     def run(self, args) -> None:
         """Executa a geração do podcast"""
         
-        # Modo listar vozes
-        if args.list_voices:
-            print("🎵 Vozes disponíveis:")
-            if self.available_voices:
-                for name, path in self.available_voices.items():
-                    print(f"   • {name} → {path}")
-            else:
-                print("   Nenhuma voz encontrada")
-                print("   Coloque arquivos de áudio em 'static/speaker_samples/'")
-            return
-        
-        # Modo criar exemplo
+        # Caso especial: criar arquivo de exemplo
         if args.create_sample:
-            persons = self._parse_persons_argument(args.persons)
-            if not persons:
-                print("❌ Erro: Especifique pelo menos uma pessoa com --persons")
-                return
-            
-            sample_path = args.script or "roteiro_exemplo.txt"
-            self._create_sample_transcript(sample_path, persons)
+            persons = self._parse_persons_argument(args.persons) if args.persons else ['host_male', 'host_female']
+            self._create_sample_transcript(args.script, persons)
             return
         
-        # Validação
+        # Validar argumentos
         if not self._validate_arguments(args):
-            return
+            sys.exit(1)
         
-        # Parse das pessoas
+        # Parsing das pessoas
         persons = self._parse_persons_argument(args.persons)
+        
         if not persons:
-            print("❌ Erro: Nenhuma pessoa especificada")
-            return
+            print("❌ Erro: É necessário especificar pelo menos uma pessoa")
+            print("   Use: --persons=nome1,nome2")
+            sys.exit(1)
         
-        print(f"🎙️  Iniciando geração do podcast...")
-        print(f"   📄 Roteiro: {args.script}")
-        print(f"   👥 Pessoas: {', '.join(persons)}")
-        print(f"   🎵 Saída: {args.output}")
-        print(f"   ⚙️  Qualidade: {args.quality}")
+        print(f"🎙️ Iniciando geração de podcast usando Clean Architecture")
+        print(f"📁 Arquivo de script: {args.script}")
+        print(f"👥 Pessoas: {', '.join(persons)}")
+        print(f"🎵 Arquivo de saída: {args.output}")
         
-        # Mapeia vozes automaticamente
-        if not self.available_voices:
-            print("⚠️  Nenhuma voz encontrada automaticamente.")
-            print("   Certifique-se de ter arquivos de voz no diretório 'static/speaker_samples'")
-            return
+        # Mapear vozes
+        print("\n📋 Mapeando vozes...")
+        voice_mapping = self._auto_map_voices(persons, args.auto_voices)
         
-        print(f"\n🔍 Mapeando vozes...")
-        speaker_mapping = self._auto_map_voices(persons, args.auto_map)
-        
-        if not speaker_mapping:
+        if not voice_mapping:
             print("❌ Erro: Nenhuma voz foi mapeada")
-            return
+            print("   Certifique-se de que existem arquivos de voz no diretório correto")
+            sys.exit(1)
         
-        # Mostra o mapeamento
-        print("   Mapeamento final:")
-        for person, voice_path in speaker_mapping.items():
-            voice_name = os.path.basename(voice_path)
-            print(f"   • {person} → {voice_name}")
+        print("✅ Mapeamento de vozes:")
+        for person, voice_path in voice_mapping.items():
+            print(f"   • {person} → {os.path.basename(voice_path)}")
         
-        # Converte qualidade para enum
+        # Gerar podcast usando nova arquitetura
         try:
-            quality_profile = QualityProfile(args.quality.lower())
-        except ValueError:
-            print(f"❌ Erro: Perfil de qualidade inválido: {args.quality}")
-            print(f"   Perfis disponíveis: {[p.value for p in QualityProfile]}")
-            return
-        
-        # Gera o podcast
-        try:
-            print(f"\n🚀 Gerando podcast...")
+            print("\n🚀 Gerando podcast...")
             
-            result_path = generate_podcast_simple(
-                transcript_file=args.script,
-                speaker_mapping=speaker_mapping,
-                output_path=args.output,
-                quality_profile=quality_profile
+            # Usar o adaptador de compatibilidade para manter interface
+            output_file = self.generator.generate_from_script_file(
+                script_file=args.script,
+                output_file=args.output,
+                voice_mapping=voice_mapping,
+                quality_level=args.quality
             )
             
             print(f"\n✅ Podcast gerado com sucesso!")
-            print(f"   📁 Arquivo: {result_path}")
+            print(f"📁 Arquivo de saída: {output_file}")
+            print(f"🔊 Para ouvir: Abra o arquivo em seu player de áudio favorito")
             
-            # Informações do arquivo
-            if os.path.exists(result_path):
-                file_size = os.path.getsize(result_path)
-                size_mb = file_size / (1024 * 1024)
-                print(f"   📊 Tamanho: {size_mb:.1f} MB")
+            # Validar setup se solicitado
+            if args.validate:
+                print("\n🔍 Validando configuração do sistema...")
+                status = self.generator.validate_setup()
+                
+                print("📊 Status do sistema:")
+                for component, status_info in status.items():
+                    print(f"   • {component}: {'✅' if status_info.get('operational', True) else '❌'}")
             
         except Exception as e:
-            print(f"\n❌ Erro durante a geração:")
-            print(f"   {str(e)}")
-            if args.verbose:
-                import traceback
-                traceback.print_exc()
+            print(f"\n❌ Erro durante a geração: {e}")
+            logger.error(f"Erro na geração: {e}", exc_info=True)
+            sys.exit(1)
 
 
 def main():
     """Função principal do CLI"""
     parser = argparse.ArgumentParser(
-        description="🎙️ Gerador de Podcasts usando CoquiTTS",
+        description="🎙️ Gerador de Podcasts com Clean Architecture",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Exemplos de uso:
 
-  # Gerar podcast básico
-  python generate-podcast.py --script=roteiro.txt --persons=marcela,rafael --output=podcast.mp3
+  # Geração básica
+  python generate-podcast.py --script=roteiro.txt --persons=marcela,rafael --output=podcast.wav
 
-  # Com qualidade específica
-  python generate-podcast.py --script=roteiro.txt --persons=ana,joao --output=output/podcast.mp3 --quality=quality
+  # Com qualidade alta e mapeamento automático
+  python generate-podcast.py --script=roteiro.txt --persons=host1,host2 --output=podcast.wav --quality=high --auto-voices
 
-  # Criar roteiro de exemplo
-  python generate-podcast.py --create-sample --persons=host,convidado --script=exemplo.txt
+  # Criar arquivo de exemplo
+  python generate-podcast.py --create-sample --script=exemplo.txt --persons=ana,carlos
 
-  # Formato JSON do roteiro
-  [
-    {"speaker": "host", "text": "Bem-vindos ao podcast!"},
-    {"speaker": "convidado", "text": "Obrigado por me receber!"}
-  ]
+  # Validar configuração
+  python generate-podcast.py --script=roteiro.txt --persons=marcela,rafael --output=podcast.wav --validate
 
-  # Formato texto do roteiro
-  host: Bem-vindos ao nosso podcast!
-  convidado: Obrigado por me receber!
-  host: Vamos começar?
-
-Perfis de qualidade:
-  • speed    - Mais rápido, qualidade básica
-  • balanced - Equilíbrio velocidade/qualidade  
-  • quality  - Máxima qualidade, mais lento
-  • podcast  - Otimizado para podcasts (padrão)
-  • podcast_high_quality - Máxima qualidade para podcast profissional (velocidade 0.9x)
+Formatos de roteiro suportados:
+  • Texto simples: SPEAKER: texto
+  • JSON: {"dialogues": [{"speaker": "SPEAKER", "text": "texto"}]}
         """
     )
     
-    # Argumentos principais
+    # Argumentos obrigatórios
     parser.add_argument(
         '--script', '-s',
-        required=False,
-        help='Caminho para o arquivo de roteiro (.txt ou .json)'
+        type=str,
+        required=True,
+        help='Arquivo de roteiro (.txt ou .json)'
     )
     
     parser.add_argument(
         '--persons', '-p',
-        required=False,
-        help='Lista de pessoas/speakers (ex: marcela,rafael ou [ana,joao])'
+        type=str,
+        required=True,
+        help='Lista de pessoas separadas por vírgula (ex: marcela,rafael)'
     )
     
     parser.add_argument(
         '--output', '-o',
-        default='podcast.mp3',
-        help='Caminho de saída para o arquivo MP3 (padrão: podcast.mp3)'
+        type=str,
+        required=True,
+        help='Arquivo de saída (.wav recomendado)'
     )
     
     # Argumentos opcionais
     parser.add_argument(
         '--quality', '-q',
-        choices=['speed', 'balanced', 'quality', 'podcast', 'podcast_high_quality'],
-        default='podcast',
-        help='Perfil de qualidade (padrão: podcast)'
+        choices=['low', 'medium', 'high'],
+        default='medium',
+        help='Qualidade do áudio (default: medium)'
+    )
+    
+    parser.add_argument(
+        '--auto-voices',
+        action='store_true',
+        help='Mapear vozes automaticamente sem interação'
     )
     
     parser.add_argument(
         '--create-sample',
         action='store_true',
-        help='Cria um arquivo de roteiro de exemplo'
+        help='Criar arquivo de roteiro de exemplo'
     )
     
     parser.add_argument(
-        '--list-voices',
+        '--validate',
         action='store_true',
-        help='Lista vozes disponíveis no sistema'
-    )
-    
-    parser.add_argument(
-        '--auto-map',
-        action='store_true',
-        help='Ativa o mapeamento automático'
+        help='Validar configuração do sistema após geração'
     )
     
     parser.add_argument(
         '--verbose', '-v',
         action='store_true',
-        help='Mostra informações detalhadas e stack traces'
+        help='Output verbose (debug)'
     )
     
-    # Parse dos argumentos
+    # Parse argumentos
     args = parser.parse_args()
     
-    # Cria e executa CLI
-    cli = PodcastCLI()
+    # Configurar logging verbose
+    if args.verbose:
+        logging.getLogger().setLevel(logging.DEBUG)
+        print("🔍 Modo verbose ativado")
     
-    # Validação de argumentos obrigatórios
-    if args.list_voices:
-        # Para --list-voices, não precisamos de outros argumentos
+    # Verificar dependências básicas
+    if not Path("src").exists():
+        print("❌ Erro: Diretório 'src' não encontrado")
+        print("   Execute este script do diretório raiz do projeto")
+        sys.exit(1)
+    
+    # Executar CLI
+    try:
+        cli = PodcastCLI()
         cli.run(args)
-        return
-        
-    if not args.persons:
-        print("❌ Erro: --persons é obrigatório (exceto para --list-voices)")
-        parser.print_help()
-        return
-        
-    if not args.create_sample and not args.script:
-        print("❌ Erro: Especifique --script ou use --create-sample")
-        parser.print_help()
-        return
-    
-    # Executa
-    cli.run(args)
+    except KeyboardInterrupt:
+        print("\n\n⏹️ Geração interrompida pelo usuário")
+        sys.exit(1)
+    except Exception as e:
+        print(f"\n❌ Erro fatal: {e}")
+        logger.error(f"Erro fatal: {e}", exc_info=True)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

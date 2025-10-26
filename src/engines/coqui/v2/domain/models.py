@@ -204,9 +204,9 @@ class VoiceProfile:
         if file_size < 48000:  # ~1s @ 24kHz 16-bit mono
             self.validation_errors.append(f"Arquivo muito pequeno: {file_size} bytes (mínimo ~48KB)")
         
-        # Verificar tamanho máximo (máximo 10 segundos para performance)
-        if file_size > 2_000_000:  # ~10s @ 24kHz 16-bit stereo
-            self.validation_errors.append(f"Arquivo muito grande: {file_size} bytes (máximo ~2MB)")
+        # Verificar tamanho máximo (máximo 50 segundos para performance)
+        if file_size > 10_000_000:  # ~50s @ 24kHz 16-bit stereo
+            self.validation_errors.append(f"Arquivo muito grande: {file_size} bytes (máximo ~10MB)")
         
         self.validated = len(self.validation_errors) == 0
         return self.validated

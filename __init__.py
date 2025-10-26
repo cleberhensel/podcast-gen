@@ -1,0 +1,1 @@
+# Arquivo para permitir execução como módulo Python 
